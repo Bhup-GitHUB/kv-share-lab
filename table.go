@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/csv"
+	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"text/tabwriter"
 )
@@ -49,4 +52,32 @@ func compare(table *tabwriter.Writer, s shape, models []preset, memGB float64, p
 		context := maxContext(s, p, memGB*bytesPerGB)
 		fmt.Fprintf(table, "%s\t%.4f\t%.0f\t%.2f%%\t%.2f\n", p.name, memory, context, 100*p.own, ttftMS(s, p, prompt, msPerPass))
 	}
+}
+
+func sweep(table *tabwriter.Writer, s shape, bits, context, prompt int, msPerPass float64) error {
+	fmt.Fprintf(table, "%d context tokens, %d prompt tokens, %d bits per KV value, %s ms per layer pass\n\n", context, prompt, bits, decimal(msPerPass))
+	fmt.Fprintln(table, "KV ownership\tTotal KV (MiB)\tTTFT (ms)")
+	rows := [][]string{{"own_kv_fraction", "kv_bytes_per_token", "kv_bytes", "ttft_ms"}}
+	for point := 1000; point >= 500; point -= 25 {
+		p := preset{own: float64(point) / 1000, bits: bits}
+		memory := kvBytes(s, p, context)
+		latency := ttftMS(s, p, prompt, msPerPass)
+		fmt.Fprintf(table, "%.3f\t%.2f\t%.2f\n", p.own, memory/bytesPerMiB, latency)
+		rows = append(rows, []string{decimal(p.own), decimal(kvPerToken(s, p)), decimal(memory), strconv.FormatFloat(latency, 'g', 12, 64)})
+	}
+
+	file, err := os.CreateTemp(".", ".sweep-*.csv")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	writeErr := csv.NewWriter(file).WriteAll(rows)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(file.Name(), "sweep.csv"); err != nil {
+		return err
+	}
+	fmt.Fprintln(table, "\nwrote sweep.csv")
+	return nil
 }
