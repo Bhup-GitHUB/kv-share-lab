@@ -10,7 +10,7 @@ import (
 	"text/tabwriter"
 )
 
-const usage = "usage: kv-share-lab <size|budget> [flags]"
+const usage = "usage: kv-share-lab <size|budget|ttft> [flags]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -28,7 +28,7 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
 		return nil
-	case "size", "budget":
+	case "size", "budget", "ttft":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", command, usage)
 	}
@@ -43,13 +43,18 @@ func run(args []string) error {
 	custom.name = "custom"
 	flags.Float64Var(&custom.own, "own", custom.own, "add a custom row with this KV ownership fraction")
 	flags.IntVar(&custom.bits, "kv-bits", custom.bits, "add a custom row with 8 or 16 bits per KV value")
-	var context int
-	var memGB float64
+	var context, prompt, output int
+	var memGB, msPerPass float64
 	if command == "size" {
 		flags.IntVar(&context, "context", 8000, "context tokens")
 	}
 	if command == "budget" {
 		flags.Float64Var(&memGB, "mem-gb", 1, "KV cache budget in GB (1 GB = 1 billion bytes)")
+	}
+	if command == "ttft" {
+		flags.IntVar(&prompt, "prompt", 2000, "prompt tokens")
+		flags.IntVar(&output, "output", 200, "output tokens")
+		flags.Float64Var(&msPerPass, "ms-per-pass", 0.01, "milliseconds per layer pass")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -72,11 +77,14 @@ func run(args []string) error {
 	if custom.bits != 8 && custom.bits != 16 {
 		return errors.New("kv-bits must be 8 or 16")
 	}
-	if context < 0 {
-		return errors.New("context must be nonnegative")
+	if context < 0 || prompt < 0 || output < 0 {
+		return errors.New("token counts must be nonnegative")
 	}
 	if !(memGB >= 0 && memGB <= math.MaxFloat64/bytesPerGB) {
 		return errors.New("mem-gb must be a finite nonnegative budget")
+	}
+	if !(msPerPass >= 0 && msPerPass <= math.MaxFloat64) {
+		return errors.New("ms-per-pass must be finite and nonnegative")
 	}
 
 	models := presets
@@ -96,6 +104,8 @@ func run(args []string) error {
 		size(table, s, models, context)
 	case "budget":
 		budget(table, s, models, memGB)
+	case "ttft":
+		ttft(table, s, models, prompt, output, msPerPass)
 	}
 	if err := table.Flush(); err != nil {
 		return err

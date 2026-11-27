@@ -28,3 +28,13 @@ func budget(table *tabwriter.Writer, s shape, models []preset, memGB float64) {
 		fmt.Fprintf(table, "%s\t%.0f\n", p.name, maxContext(s, p, memGB*bytesPerGB))
 	}
 }
+
+func ttft(table *tabwriter.Writer, s shape, models []preset, prompt, output int, msPerPass float64) {
+	fmt.Fprintf(table, "%d prompt tokens, %d output tokens, %s ms per layer pass\n\n", prompt, output, decimal(msPerPass))
+	fmt.Fprintln(table, "Preset\tPrefill (ms)\tDecode (ms)\tTTFT (ms)")
+	decode := decodePasses(s, output) * msPerPass
+	for _, p := range models {
+		prefill := prefillPasses(s, p, prompt) * msPerPass
+		fmt.Fprintf(table, "%s\t%.2f\t%.2f\t%.2f\n", p.name, prefill, decode, ttftMS(s, p, prompt, msPerPass))
+	}
+}
