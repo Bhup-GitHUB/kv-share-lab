@@ -10,7 +10,7 @@ import (
 	"text/tabwriter"
 )
 
-const usage = "usage: kv-share-lab <size|budget|ttft> [flags]"
+const usage = "usage: kv-share-lab <size|budget|ttft|compare> [flags]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -28,7 +28,7 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
 		return nil
-	case "size", "budget", "ttft":
+	case "size", "budget", "ttft", "compare":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", command, usage)
 	}
@@ -48,13 +48,15 @@ func run(args []string) error {
 	if command == "size" {
 		flags.IntVar(&context, "context", 8000, "context tokens")
 	}
-	if command == "budget" {
+	if command == "budget" || command == "compare" {
 		flags.Float64Var(&memGB, "mem-gb", 1, "KV cache budget in GB (1 GB = 1 billion bytes)")
 	}
-	if command == "ttft" {
+	if command == "ttft" || command == "compare" {
 		flags.IntVar(&prompt, "prompt", 2000, "prompt tokens")
-		flags.IntVar(&output, "output", 200, "output tokens")
 		flags.Float64Var(&msPerPass, "ms-per-pass", 0.01, "milliseconds per layer pass")
+	}
+	if command == "ttft" {
+		flags.IntVar(&output, "output", 200, "output tokens")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -106,6 +108,8 @@ func run(args []string) error {
 		budget(table, s, models, memGB)
 	case "ttft":
 		ttft(table, s, models, prompt, output, msPerPass)
+	case "compare":
+		compare(table, s, models, memGB, prompt, msPerPass)
 	}
 	if err := table.Flush(); err != nil {
 		return err

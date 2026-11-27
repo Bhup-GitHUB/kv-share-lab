@@ -6,6 +6,8 @@ import (
 	"text/tabwriter"
 )
 
+const bytesPerMiB = 1 << 20
+
 func decimal(value float64) string {
 	return strconv.FormatFloat(value, 'f', -1, 64)
 }
@@ -36,5 +38,15 @@ func ttft(table *tabwriter.Writer, s shape, models []preset, prompt, output int,
 	for _, p := range models {
 		prefill := prefillPasses(s, p, prompt) * msPerPass
 		fmt.Fprintf(table, "%s\t%.2f\t%.2f\t%.2f\n", p.name, prefill, decode, ttftMS(s, p, prompt, msPerPass))
+	}
+}
+
+func compare(table *tabwriter.Writer, s shape, models []preset, memGB float64, prompt int, msPerPass float64) {
+	fmt.Fprintf(table, "%s GB KV budget, %d prompt tokens, %s ms per layer pass\n\n", decimal(memGB), prompt, decimal(msPerPass))
+	fmt.Fprintln(table, "Preset\tKV per 1k (MiB)\tMax context (tokens)\tPrefill work\tTTFT (ms)")
+	for _, p := range models {
+		memory := kvBytes(s, p, 1000) / bytesPerMiB
+		context := maxContext(s, p, memGB*bytesPerGB)
+		fmt.Fprintf(table, "%s\t%.4f\t%.0f\t%.2f%%\t%.2f\n", p.name, memory, context, 100*p.own, ttftMS(s, p, prompt, msPerPass))
 	}
 }
