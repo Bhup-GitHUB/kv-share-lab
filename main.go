@@ -5,11 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"text/tabwriter"
 )
 
-const usage = "usage: kv-share-lab size [flags]"
+const usage = "usage: kv-share-lab <size|budget> [flags]"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -27,7 +28,7 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
 		return nil
-	case "size":
+	case "size", "budget":
 	default:
 		return fmt.Errorf("unknown command %q\n%s", command, usage)
 	}
@@ -42,7 +43,14 @@ func run(args []string) error {
 	custom.name = "custom"
 	flags.Float64Var(&custom.own, "own", custom.own, "add a custom row with this KV ownership fraction")
 	flags.IntVar(&custom.bits, "kv-bits", custom.bits, "add a custom row with 8 or 16 bits per KV value")
-	context := flags.Int("context", 8000, "context tokens")
+	var context int
+	var memGB float64
+	if command == "size" {
+		flags.IntVar(&context, "context", 8000, "context tokens")
+	}
+	if command == "budget" {
+		flags.Float64Var(&memGB, "mem-gb", 1, "KV cache budget in GB (1 GB = 1 billion bytes)")
+	}
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Printf("usage: kv-share-lab %s [flags]\n", command)
@@ -64,8 +72,11 @@ func run(args []string) error {
 	if custom.bits != 8 && custom.bits != 16 {
 		return errors.New("kv-bits must be 8 or 16")
 	}
-	if *context < 0 {
+	if context < 0 {
 		return errors.New("context must be nonnegative")
+	}
+	if !(memGB >= 0 && memGB <= math.MaxFloat64/bytesPerGB) {
+		return errors.New("mem-gb must be a finite nonnegative budget")
 	}
 
 	models := presets
@@ -80,7 +91,12 @@ func run(args []string) error {
 	}
 
 	table := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	size(table, s, models, *context)
+	switch command {
+	case "size":
+		size(table, s, models, context)
+	case "budget":
+		budget(table, s, models, memGB)
+	}
 	if err := table.Flush(); err != nil {
 		return err
 	}

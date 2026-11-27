@@ -20,3 +20,11 @@ func size(table *tabwriter.Writer, s shape, models []preset, context int) {
 		fmt.Fprintf(table, "%s\t%s\t%s\t%.2f%%\n", p.name, decimal(perToken), decimal(kvBytes(s, p, context)), reduction)
 	}
 }
+
+func budget(table *tabwriter.Writer, s shape, models []preset, memGB float64) {
+	fmt.Fprintf(table, "KV cache budget of %s GB\n\n", decimal(memGB))
+	fmt.Fprintln(table, "Preset\tMax context (tokens)")
+	for _, p := range models {
+		fmt.Fprintf(table, "%s\t%.0f\n", p.name, maxContext(s, p, memGB*bytesPerGB))
+	}
+}
